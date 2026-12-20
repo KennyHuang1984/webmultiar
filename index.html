@@ -111,11 +111,6 @@
   </div>
 
   <!-- ================= 3. MindAR + A-Frame 核心場景 ================= -->
-  <!--
-    重要：
-    1. targets.mind 必須與此 HTML 檔案放在同一層資料夾。
-    2. maxTrack: 4 代表最多同時辨識 4 張圖片。
-  -->
   <a-scene
     id="ar-scene"
     mindar-image="imageTargetSrc: targets.mind; maxTrack: 4; autoStart: false; uiLoading: no; uiError: no;"
@@ -124,34 +119,32 @@
     vr-mode-ui="enabled: false"
     device-orientation-permission-ui="enabled: false">
 
-    <!-- 資源預載區 (請將此處的 src 換成你自己的檔案路徑) -->
-    <a-assets timeout="15000">
+    <!-- 資源預載區 (將 timeout 縮短為 2 秒，不讓影片卡住整個網頁啟動) -->
+    <a-assets timeout="2000">
       <!-- 自訂 3D 模型範例 (取消註解並放入你的 .glb 檔案) -->
       <!-- <a-asset-item id="model-0" src="model0.glb"></a-asset-item> -->
       <!-- <a-asset-item id="model-1" src="model1.glb"></a-asset-item> -->
 
-      <!-- 影片資源 (iOS 必須加上 playsinline, webkit-playsinline, muted) -->
-      <video id="video-2" src="MalteseR_Kpop.mp4" preload="auto" loop playsinline webkit-playsinline muted crossorigin="anonymous"></video>
-      <video id="video-3" src="MalteseB_Kpop.mp4" preload="auto" loop playsinline webkit-playsinline muted crossorigin="anonymous"></video>
+      <!-- 影片資源 (改用 preload="metadata" 加快初始化速度) -->
+      <video id="video-2" src="MalteseR_Kpop.mp4" preload="metadata" loop playsinline webkit-playsinline muted crossorigin="anonymous"></video>
+      <video id="video-3" src="MalteseB_Kpop.mp4" preload="metadata" loop playsinline webkit-playsinline muted crossorigin="anonymous"></video>
     </a-assets>
 
     <!-- 相機 -->
     <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
 
-    <!-- 環境光與方向光 (讓 3D 模型有立體感) -->
+    <!-- 環境光與方向光 -->
     <a-light type="ambient" intensity="1.2"></a-light>
     <a-light type="directional" position="1 2 2" intensity="1.0"></a-light>
 
-    <!-- 【目標 0】 預設顯示 3D 旋轉方塊 (可替換成 GLB 模型) -->
+    <!-- 【目標 0】 預設顯示 3D 旋轉方塊 -->
     <a-entity id="target-0" mindar-image-target="targetIndex: 0">
-      <!-- 若使用自己的 GLB 模型，請刪除下方 a-box 並改用：
-      <a-gltf-model src="#model-0" position="0 0 0" scale="0.5 0.5 0.5" rotation="90 0 0"></a-gltf-model> -->
       <a-box position="0 0 0.2" scale="0.4 0.4 0.4" color="#10b981"
              animation="property: rotation; to: 0 360 0; loop: true; dur: 4000; easing: linear">
       </a-box>
     </a-entity>
 
-    <!-- 【目標 1】 預設顯示 3D 球體 (可替換成 GLB 模型) -->
+    <!-- 【目標 1】 預設顯示 3D 球體 -->
     <a-entity id="target-1" mindar-image-target="targetIndex: 1">
       <a-sphere position="0 0 0.25" radius="0.25" color="#38bdf8"
                 animation="property: position; to: 0 0 0.45; dir: alternate; loop: true; dur: 1500; easing: easeInOutSine">
@@ -160,12 +153,12 @@
 
     <!-- 【目標 2】 顯示影片 1 -->
     <a-entity id="target-2" mindar-image-target="targetIndex: 2">
-      <a-video src="MalteseR_Kpop.mp4" width="1" height="0.56" position="0 0 0"></a-video>
+      <a-video src="#video-2" width="1" height="0.56" position="0 0 0"></a-video>
     </a-entity>
 
     <!-- 【目標 3】 顯示影片 2 -->
     <a-entity id="target-3" mindar-image-target="targetIndex: 3">
-      <a-video src="MalteseB_Kpop.mp4" width="1" height="0.56" position="0 0 0"></a-video>
+      <a-video src="#video-3" width="1" height="0.56" position="0 0 0"></a-video>
     </a-entity>
 
   </a-scene>
@@ -194,7 +187,6 @@
       const activeTargets = new Set();
       let isMuted = true;
 
-      // 顯示友善的錯誤訊息 (不使用 alert)
       const showError = (msg) => {
         errorMessage.textContent = msg;
         errorBox.classList.remove('hidden');
@@ -204,8 +196,9 @@
         errorBox.classList.add('hidden');
       });
 
-      // 1. 等待 A-Frame 載入完成才啟用按鈕 (確保 iOS 點擊當下同步啟動相機)
+      // 1. 加快按鈕啟用：只要場景初始化或超過 2.5 秒就直接開放點擊
       const enableStartButton = () => {
+        if (!startBtn.disabled) return;
         startBtn.disabled = false;
         startBtn.textContent = '點擊開啟相機掃描';
       };
@@ -214,6 +207,7 @@
         enableStartButton();
       } else {
         sceneEl.addEventListener('loaded', enableStartButton);
+        setTimeout(enableStartButton, 2500);
       }
 
       // 監聽 MindAR 錯誤
@@ -231,17 +225,16 @@
         hud.classList.remove('hidden');
         controls.classList.remove('hidden');
 
-        // 預先解鎖 iOS Safari 影片播放權限 (必須在點擊事件當下執行 play)
+        // 預先解鎖 iOS Safari 影片播放權限
+        // 確保啟動時所有影片都是暫停且靜音的，避免還沒掃圖就偷跑聲音
         Object.values(videos).forEach((video) => {
           if (video) {
+            video.pause();
+            video.currentTime = 0;
             video.muted = true;
-            video.play().then(() => {
-              video.pause();
-            }).catch((e) => console.warn('iOS 影片預解鎖略過:', e));
           }
         });
 
-        // 同步啟動 MindAR
         try {
           const arSystem = sceneEl.systems['mindar-image-system'];
           if (arSystem) {
@@ -254,7 +247,6 @@
         }
       });
 
-      // 更新追蹤燈號與數量
       const updateHUD = () => {
         trackCountEl.textContent = activeTargets.size;
         for (let i = 0; i < 4; i++) {
@@ -271,7 +263,6 @@
         }
       };
 
-      // 綁定 4 個目標的辨識與遺失事件
       for (let i = 0; i < 4; i++) {
         const targetEl = document.getElementById(`target-${i}`);
         if (!targetEl) continue;
@@ -279,8 +270,16 @@
         targetEl.addEventListener('targetFound', () => {
           activeTargets.add(i);
           updateHUD();
-          // 若該目標對應影片，掃到時自動播放並強制刷新貼圖
           if (videos[i]) {
+            videos[i].muted = isMuted;
+            // 強制讓 A-Frame / Three.js 重新讀取影片動態貼圖，解決卡在第一幀的問題
+            const videoPlane = targetEl.querySelector('a-video');
+            if (videoPlane) {
+              const mesh = videoPlane.getObject3D('mesh');
+              if (mesh && mesh.material && mesh.material.map) {
+                mesh.material.map.needsUpdate = true;
+              }
+            }
             videos[i].play().catch((e) => console.warn('影片播放受阻:', e));
           }
         });
@@ -288,22 +287,24 @@
         targetEl.addEventListener('targetLost', () => {
           activeTargets.delete(i);
           updateHUD();
-          // 移開時暫停影片
           if (videos[i]) {
             videos[i].pause();
           }
         });
       }
 
-      // 底部聲音開關
       soundBtn.addEventListener('click', () => {
         isMuted = !isMuted;
         soundIcon.textContent = isMuted ? '🔇' : '🔊';
         soundText.textContent = isMuted ? '開啟影片聲音' : '靜音影片';
 
-        Object.values(videos).forEach((video) => {
+        Object.entries(videos).forEach(([idx, video]) => {
           if (video) {
             video.muted = isMuted;
+            // 若目前有掃到這張圖且剛開啟聲音，確保影片有繼續播放
+            if (activeTargets.has(Number(idx))) {
+              video.play().catch((e) => console.warn('影片播放受阻:', e));
+            }
           }
         });
       });
