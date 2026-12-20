@@ -103,7 +103,10 @@
   </div>
 
   <!-- ================= 2. 底部操作列 (控制聲音，啟動後顯示) ================= -->
-  <div id="controls" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 hidden">
+  <div id="controls" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-30 flex flex-col items-center gap-2 hidden">
+    <p class="text-[11px] text-white/80 bg-black/40 backdrop-blur-sm px-3 py-1 rounded-full pointer-events-none">
+      💡 雙指捏合／張開可縮放畫面中的模型或影片
+    </p>
     <button id="sound-btn" class="bg-black/60 hover:bg-black/80 active:scale-95 backdrop-blur-md border border-white/20 text-white px-5 py-2.5 rounded-full text-sm font-semibold flex items-center gap-2 shadow-xl transition">
       <span id="sound-icon">🔇</span>
       <span id="sound-text">開啟影片聲音</span>
@@ -186,10 +189,80 @@
 
       const activeTargets = new Set();
       let isMuted = true;
+      // 記錄目前允許發出聲音的影片目標索引，避免 iOS Safari 同時播兩部有聲影片而自動暫停其中一部
+      let unmutedTargetIndex = null;
+
+      // ================= 雙指縮放 (Pinch-to-Zoom) 狀態 =================
+      const targetScales = { 0: 1, 1: 1, 2: 1, 3: 1 };
+      let initialPinchDistance = null;
+      const MIN_SCALE = 0.3;
+      const MAX_SCALE = 3.5;
+
+      const getPinchDistance = (touches) => {
+        const dx = touches[0].clientX - touches[1].clientX;
+        const dy = touches[0].clientY - touches[1].clientY;
+        return Math.hypot(dx, dy);
+      };
+
+      document.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2 && activeTargets.size > 0) {
+          initialPinchDistance = getPinchDistance(e.touches);
+        }
+      }, { passive: true });
+
+      document.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2 && initialPinchDistance && activeTargets.size > 0) {
+          const currentDistance = getPinchDistance(e.touches);
+          const scaleFactor = currentDistance / initialPinchDistance;
+          initialPinchDistance = currentDistance;
+
+          activeTargets.forEach((idx) => {
+            targetScales[idx] = Math.min(MAX_SCALE, Math.max(MIN_SCALE, targetScales[idx] * scaleFactor));
+            const targetEl = document.getElementById(`target-${idx}`);
+            if (targetEl) {
+              // 縮放 target 底下的模型或影片元素
+              Array.from(targetEl.children).forEach((child) => {
+                if (idx === 0) {
+                  // 目標 0 的方塊原始大小是 0.4
+                  const s = 0.4 * targetScales[idx];
+                  child.setAttribute('scale', `${s} ${s} ${s}`);
+                } else {
+                  const s = targetScales[idx];
+                  child.setAttribute('scale', `${s} ${s} ${s}`);
+                }
+              });
+            }
+          });
+        }
+      }, { passive: true });
+
+      document.addEventListener('touchend', (e) => {
+        if (e.touches.length < 2) {
+          initialPinchDistance = null;
+        }
+      });
 
       const showError = (msg) => {
         errorMessage.textContent = msg;
         errorBox.classList.remove('hidden');
+      };
+
+      const syncActiveVideos = () => {
+        Object.entries(videos).forEach(([idxStr, video]) => {
+          const idx = Number(idxStr);
+          if (!video) return;
+
+          if (activeTargets.has(idx)) {
+            // 僅讓其中一部影片出聲（解決 iOS 搶音訊焦點導致另一部暫停的問題）
+            video.muted = isMuted || (unmutedTargetIndex !== null && unmutedTargetIndex !== idx);
+            if (video.paused) {
+              video.play().catch((e) => console.warn('影片播放受阻:', e));
+            }
+          } else {
+            video.pause();
+            video.muted = true;
+          }
+        });
       };
 
       closeErrorBtn.addEventListener('click', () => {
@@ -271,7 +344,10 @@
           activeTargets.add(i);
           updateHUD();
           if (videos[i]) {
-            videos[i].muted = isMuted;
+            // 若目前未靜音且還沒有指定發聲影片，將此目標設為發聲目標
+            if (!isMuted && unmutedTargetIndex === null) {
+              unmutedTargetIndex = i;
+            }
             // 強制讓 A-Frame / Three.js 重新讀取影片動態貼圖，解決卡在第一幀的問題
             const videoPlane = targetEl.querySelector('a-video');
             if (videoPlane) {
@@ -280,16 +356,25 @@
                 mesh.material.map.needsUpdate = true;
               }
             }
-            videos[i].play().catch((e) => console.warn('影片播放受阻:', e));
           }
+          // 確保所有追蹤中的影片都能同時繼續播放
+          syncActiveVideos();
         });
 
         targetEl.addEventListener('targetLost', () => {
           activeTargets.delete(i);
           updateHUD();
-          if (videos[i]) {
-            videos[i].pause();
+          if (unmutedTargetIndex === i) {
+            // 若離開的是原本發聲的影片，改把聲音交給另一部還在畫面內的影片
+            unmutedTargetIndex = null;
+            for (const activeIdx of activeTargets) {
+              if (videos[activeIdx]) {
+                unmutedTargetIndex = activeIdx;
+                break;
+              }
+            }
           }
+          syncActiveVideos();
         });
       }
 
@@ -298,15 +383,19 @@
         soundIcon.textContent = isMuted ? '🔇' : '🔊';
         soundText.textContent = isMuted ? '開啟影片聲音' : '靜音影片';
 
-        Object.entries(videos).forEach(([idx, video]) => {
-          if (video) {
-            video.muted = isMuted;
-            // 若目前有掃到這張圖且剛開啟聲音，確保影片有繼續播放
-            if (activeTargets.has(Number(idx))) {
-              video.play().catch((e) => console.warn('影片播放受阻:', e));
+        if (!isMuted) {
+          // 找出目前畫面中第一個有影片的目標來發聲
+          unmutedTargetIndex = null;
+          for (const activeIdx of activeTargets) {
+            if (videos[activeIdx]) {
+              unmutedTargetIndex = activeIdx;
+              break;
             }
           }
-        });
+        } else {
+          unmutedTargetIndex = null;
+        }
+        syncActiveVideos();
       });
     });
   </script>
