@@ -21,10 +21,10 @@
       height: 100%;
       overflow: hidden;
       font-family: "Inter", "Noto Sans TC", sans-serif;
-      background-color: #0f172a;
+      background-color: transparent !important; /* 修正：必須為透明，否則會蓋住底層的相機畫面 */
     }
 
-    /* 讓 A-Frame 畫布維持在底層，不阻擋 UI 點擊 */
+    /* 確保 A-Frame 畫布維持在透明狀態且不阻擋點擊 */
     .a-enter-vr, .a-orientation-modal {
       display: none !important;
     }
