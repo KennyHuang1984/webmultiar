@@ -15,6 +15,17 @@
   <!-- Google Fonts: Inter -->
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: transparent !important;
+    }
+
     /* 確保 MindAR 產生的相機 video 元素顯示在最底層且填滿螢幕 (修正右側留白問題) */
     video:not([id^="video-"]) {
       position: fixed !important;
@@ -149,12 +160,12 @@
 
     <!-- 【目標 2】 顯示影片 1 -->
     <a-entity id="target-2" mindar-image-target="targetIndex: 2">
-      <a-plane material="src: #video-2; shader: flat;" width="1" height="0.56" position="0 0 0"></a-plane>
+      <a-video src="#video-2" width="1" height="0.56" position="0 0 0"></a-video>
     </a-entity>
 
     <!-- 【目標 3】 顯示影片 2 -->
     <a-entity id="target-3" mindar-image-target="targetIndex: 3">
-      <a-plane material="src: #video-3; shader: flat;" width="1" height="0.56" position="0 0 0"></a-plane>
+      <a-video src="#video-3" width="1" height="0.56" position="0 0 0"></a-video>
     </a-entity>
 
   </a-scene>
@@ -220,11 +231,13 @@
         hud.classList.remove('hidden');
         controls.classList.remove('hidden');
 
-        // 預先解鎖 iOS 影片播放權限 (先靜音播放，避免黑畫面)
+        // 預先解鎖 iOS Safari 影片播放權限 (必須在點擊事件當下執行 play)
         Object.values(videos).forEach((video) => {
           if (video) {
             video.muted = true;
-            video.load();
+            video.play().then(() => {
+              video.pause();
+            }).catch((e) => console.warn('iOS 影片預解鎖略過:', e));
           }
         });
 
@@ -268,12 +281,7 @@
           updateHUD();
           // 若該目標對應影片，掃到時自動播放並強制刷新貼圖
           if (videos[i]) {
-            videos[i].play().then(() => {
-              const plane = targetEl.querySelector('a-plane');
-              if (plane && plane.components.material && plane.components.material.material.map) {
-                plane.components.material.material.map.needsUpdate = true;
-              }
-            }).catch((e) => console.warn('影片播放受阻:', e));
+            videos[i].play().catch((e) => console.warn('影片播放受阻:', e));
           }
         });
 
